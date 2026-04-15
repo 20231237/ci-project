@@ -1,0 +1,190 @@
+import random
+import numpy as np
+import matplotlib.pyplot as plt
+
+# ================= PARAMETERS =================
+POP_SIZE = 100
+GENS = 100
+PC = 0.6
+PM = 0.05
+ELITE = 2
+
+MIN_VAL = -2
+MAX_VAL = 2
+
+BITS_LIST = [8, 10, 12]
+
+# =================================================
+# =============== DECODING =========================
+# =================================================
+
+def gray_to_binary(gray):
+    binary = gray[0]
+    for i in range(1, len(gray)):
+        binary += str(int(binary[i-1]) ^ int(gray[i]))
+    return binary
+
+def decode(bits, BITS):
+    decimal = int(bits, 2)
+    return MIN_VAL + decimal * (MAX_VAL - MIN_VAL) / (2**BITS - 1)
+
+def decode_chromosome(ch, BITS, use_gray):
+    x1_bits = ch[:BITS]
+    x2_bits = ch[BITS:]
+
+    if use_gray:
+        x1_bits = gray_to_binary(x1_bits)
+        x2_bits = gray_to_binary(x2_bits)
+
+    x1 = decode(x1_bits, BITS)
+    x2 = decode(x2_bits, BITS)
+
+    return x1, x2
+
+# =================================================
+# ================= FITNESS ========================
+# =================================================
+
+def fitness(x1, x2, use_constraint):
+    base = 8 - (x1 + 0.0317)**2 + x2**2
+
+    if use_constraint:
+        penalty = abs(x1 + x2 - 1)
+        return base - penalty
+
+    return base
+
+# =================================================
+# ================= GA OPERATORS ===================
+# =================================================
+
+def random_chromosome(BITS):
+    return ''.join(random.choice('01') for _ in range(2 * BITS))
+
+def roulette(pop, fits):
+    total = sum(fits)
+
+    # Avoid division by zero
+    if total == 0:
+        return random.choice(pop)
+
+    probs = [f / total for f in fits]
+    return pop[np.random.choice(len(pop), p=probs)]
+
+def crossover(p1, p2):
+    if random.random() < PC:
+        point = random.randint(1, len(p1) - 1)
+        return p1[:point] + p2[point:], p2[:point] + p1[point:]
+    return p1, p2
+
+def mutate(ch):
+    new = ""
+    for b in ch:
+        if random.random() < PM:
+            new += '1' if b == '0' else '0'
+        else:
+            new += b
+    return new
+
+# =================================================
+# ================= MAIN GA ========================
+# =================================================
+
+def GA(BITS, use_gray, use_elitism, use_constraint):
+
+    pop = [random_chromosome(BITS) for _ in range(POP_SIZE)]
+
+    best_history = []
+    avg_history = []
+
+    for g in range(GENS):
+
+        xs = [decode_chromosome(c, BITS, use_gray) for c in pop]
+        fits = [fitness(x1, x2, use_constraint) for x1, x2 in xs]
+
+        best_history.append(max(fits))
+        avg_history.append(sum(fits) / len(fits))
+
+        new_pop = []
+
+        # -------- Elitism --------
+        if use_elitism:
+            elite = sorted(zip(pop, fits), key=lambda x: x[1], reverse=True)[:ELITE]
+            new_pop.extend([e[0] for e in elite])
+
+        # -------- Create New Population --------
+        while len(new_pop) < POP_SIZE:
+            p1 = roulette(pop, fits)
+            p2 = roulette(pop, fits)
+
+            c1, c2 = crossover(p1, p2)
+
+            new_pop.append(mutate(c1))
+            if len(new_pop) < POP_SIZE:
+                new_pop.append(mutate(c2))
+
+        pop = new_pop
+
+    return best_history, avg_history
+
+# =================================================
+# ================= EXPERIMENT =====================
+# =================================================
+
+def run_experiment(use_gray, use_elitism, use_constraint, title):
+
+    plt.figure()
+
+    for BITS in BITS_LIST:
+
+        best_runs = []
+        avg_runs = []
+
+        # -------- 10 Runs --------
+        for i in range(10):
+            random.seed(i)
+            np.random.seed(i)
+
+            best, avg = GA(BITS, use_gray, use_elitism, use_constraint)
+
+            best_runs.append(best)
+            avg_runs.append(avg)
+
+        # -------- Average Results --------
+        best_mean = np.mean(best_runs, axis=0)
+        avg_mean = np.mean(avg_runs, axis=0)
+
+        plt.plot(best_mean, label=f"Best (BITS={BITS})")
+        plt.plot(avg_mean, linestyle='--', label=f"Avg (BITS={BITS})")
+
+    plt.xlabel("Generation")
+    plt.ylabel("Fitness")
+    plt.title(title)
+    plt.legend()
+    plt.show()
+
+# =================================================
+# ================= RUN ALL ========================
+# =================================================
+
+# -------- Part I --------
+run_experiment(use_gray=False, use_elitism=True, use_constraint=False,
+               title="Binary + Elitism")
+
+run_experiment(use_gray=True, use_elitism=True, use_constraint=False,
+               title="Gray + Elitism")
+
+run_experiment(use_gray=False, use_elitism=False, use_constraint=False,
+               title="Binary WITHOUT Elitism")
+
+run_experiment(use_gray=True, use_elitism=False, use_constraint=False,
+               title="Gray WITHOUT Elitism")
+
+# -------- Part II (Constraint) --------
+run_experiment(use_gray=False, use_elitism=True, use_constraint=True,
+               title="Binary + Constraint")
+
+run_experiment(use_gray=True, use_elitism=True, use_constraint=True,
+               title="Gray + Constraint")
+
+
